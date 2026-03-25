@@ -5,7 +5,8 @@ Módulo de Recetas Oftalmológicas - Vista
 import tkinter as tk
 from tkinter import ttk, messagebox
 from modules.database import (crear_receta, obtener_pacientes,
-                               obtener_receta, obtener_recetas_paciente)
+                               obtener_receta, obtener_recetas_paciente,
+                              eliminar_receta, actualizar_receta,validar_fecha,desvincular_receta_ventas)
 
 COLORS = {
     "bg_dark":       "#0D2B2E",
@@ -65,6 +66,25 @@ class RecetasFrame(tk.Frame):
         self.search_var.trace("w", lambda *a: self._cargar_recetas())
         ttk.Entry(filter_frame, textvariable=self.search_var, width=36).pack(side="left", padx=8)
 
+        # Footer — se empaqueta ANTES que la tabla para que siempre sea visible
+        footer = tk.Frame(self, bg=COLORS["bg_dark"], padx=28, pady=8)
+        footer.pack(side="bottom", fill="x")
+
+        self.count_label = tk.Label(footer, text="", font=FONT_SMALL,
+                                    bg=COLORS["bg_dark"], fg=COLORS["text_muted"])
+        self.count_label.pack(side="left")
+
+        for text, cmd, color in [
+            ("👁 Ver Detalle", self._ver_receta, COLORS["accent2"]),
+            ("🖨 Imprimir", self._imprimir_receta, "#1A5276"),
+            ("✏ Editar", self._editar_receta, "#5D4037"),
+            ("🗑 Eliminar", self._eliminar_receta, "#7A1530"),
+        ]:
+            tk.Button(footer, text=text, font=("Segoe UI", 10),
+                      bg=color, fg=COLORS["white"],
+                      relief="flat", bd=0, padx=12, pady=6, cursor="hand2",
+                      command=cmd).pack(side="right", padx=4)
+
         # Tabla
         table_frame = tk.Frame(self, bg=COLORS["bg_dark"], padx=28, pady=8)
         table_frame.pack(fill="both", expand=True)
@@ -72,9 +92,9 @@ class RecetasFrame(tk.Frame):
         cols = ("ID", "Paciente", "Fecha",
                 "OD Esf", "OD Cil", "OD Eje", "OD DIP",
                 "OI Esf", "OI Cil", "OI Eje", "OI DIP",
-                "Tipo Visión", "Material","Precio Lunas", "Médico")
+                "Tipo Visión", "Material", "Precio Lunas", "Médico")
         self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", height=18)
-        widths = [45, 180, 100, 70, 70, 60, 60, 70, 70, 60, 60, 100, 120,100, 130]
+        widths = [45, 180, 100, 70, 70, 60, 60, 70, 70, 60, 60, 100, 120, 100, 130]
         for col, w in zip(cols, widths):
             self.tree.heading(col, text=col)
             self.tree.column(col, width=w)
@@ -87,21 +107,7 @@ class RecetasFrame(tk.Frame):
         self.tree.pack(fill="both", expand=True)
         self.tree.bind("<Double-1>", lambda e: self._ver_receta())
 
-        # Footer
-        footer = tk.Frame(self, bg=COLORS["bg_dark"], padx=28, pady=8)
-        footer.pack(fill="x")
-        self.count_label = tk.Label(footer, text="", font=FONT_SMALL,
-                                    bg=COLORS["bg_dark"], fg=COLORS["text_muted"])
-        self.count_label.pack(side="left")
-        tk.Button(footer, text="👁 Ver Detalle",
-                  font=("Segoe UI", 10), bg=COLORS["accent2"], fg=COLORS["white"],
-                  relief="flat", bd=0, padx=12, pady=6, cursor="hand2",
-                  command=self._ver_receta).pack(side="right", padx=4)
 
-        tk.Button(footer, text="🖨 Imprimir",
-                  font=("Segoe UI", 10), bg="#1A5276", fg=COLORS["white"],
-                  relief="flat", bd=0, padx=12, pady=6, cursor="hand2",
-                  command=self._imprimir_receta).pack(side="right", padx=4)
 
     def _cargar_recetas(self):
         import sqlite3
@@ -141,6 +147,39 @@ class RecetasFrame(tk.Frame):
 
     def _abrir_form_nuevo(self):
         RecetaForm(self, None, None, self._cargar_recetas)
+
+    def _editar_receta(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showwarning("Selección", "Seleccione una receta.")
+            return
+        rid = int(sel[0])
+        r = obtener_receta(rid)
+        if r:
+            RecetaEditForm(self, r, self._cargar_recetas)
+
+    def _eliminar_receta(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showwarning("Selección", "Seleccione una receta.")
+            return
+        rid = int(sel[0])
+        r = obtener_receta(rid)
+        if not r:
+            return
+
+        try:
+            eliminar_receta(rid)
+            self._cargar_recetas()
+            messagebox.showinfo("Éxito", "Receta eliminada correctamente.")
+        except Exception as e:
+            error = str(e)
+            if "VENTAS_ASOCIADAS" in error:
+                n = error.split(":")[1]
+                # Mostrar ventana con opciones
+                EliminarRecetaDialog(self, r, rid, n, self._cargar_recetas)
+            else:
+                messagebox.showerror("Error", error)
 
     def _imprimir_receta(self):
         sel = self.tree.selection()
@@ -372,6 +411,15 @@ class RecetaForm(tk.Toplevel):
             "observaciones": self.obs_text.get("1.0", "end").strip(),
             "medico":      self.medico_var.get().strip(),
         }
+
+        if not validar_fecha(self.fecha_var.get()):
+            messagebox.showerror(
+                "Fecha Inválida",
+                "El formato de fecha debe ser YYYY-MM-DD.\nEjemplo: 2025-01-30",
+                parent=self
+            )
+            return
+
         crear_receta(paciente_id, datos)
         messagebox.showinfo("Éxito", "Receta guardada correctamente.", parent=self)
         if self.callback:
@@ -691,7 +739,7 @@ class ImprimirRecetaWindow(tk.Toplevel):
 <div class="grid2">
   <div><span class="label">Tipo Visión:</span> <span class="val">{r.get('tipo_vision') or '—'}</span>></div>
   <div><span class="label">Material:</span> <span class="val">{r.get('material_luna') or '—'}</span></div>
-  <div><span class="label">Adición:</span> <span class="val">{val(r.get('adicion'))}</span></div>
+  <div><span class="label">Adición:</span> <span class="val">{val(r.get('adicion'))}</span></div>  
 
 </div>
 {"<div class='linea-gris'></div><p><span class='label'>Observaciones:</span> " + r['observaciones'] + "</p>" if r.get('observaciones') else ""}
@@ -716,3 +764,324 @@ class ImprimirRecetaWindow(tk.Toplevel):
             "Se abrió la receta en tu navegador.\n\nPresiona Ctrl+P para imprimir.",
             parent=self
         )
+# ─── Formulario de Edición de Receta ─────────────────────────────────────────
+
+
+class RecetaEditForm(tk.Toplevel):
+    def __init__(self, parent, receta, callback):
+        super().__init__(parent)
+        self.receta = receta
+        self.callback = callback
+        self.title(f"Editar Receta #{receta['id']}")
+        self.geometry("680x700")
+        self.configure(bg=COLORS["bg_card"])
+        self.grab_set()
+        self._build()
+        self._cargar_datos()
+
+    def _num_entry(self, parent, row, col, width=8):
+        var = tk.StringVar()
+        e = ttk.Entry(parent, textvariable=var, width=width)
+        e.grid(row=row, column=col, padx=4, pady=4)
+        return var
+
+    def _build(self):
+        canvas = tk.Canvas(self, bg=COLORS["bg_card"], highlightthickness=0)
+        vsb = ttk.Scrollbar(self, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=vsb.set)
+        vsb.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+
+        inner = tk.Frame(canvas, bg=COLORS["bg_card"])
+        canvas.create_window((0, 0), window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda e: canvas.configure(
+            scrollregion=canvas.bbox("all")))
+
+        tk.Label(inner, text=f"✏ Editar Receta #{self.receta['id']}",
+                 font=FONT_H1, bg=COLORS["bg_card"],
+                 fg=COLORS["accent"]).pack(pady=(18, 8), padx=20, anchor="w")
+
+        # Fecha y médico
+        pac_frame = tk.LabelFrame(inner, text=" Datos Generales ",
+                                  font=("Segoe UI", 10, "bold"),
+                                  bg=COLORS["bg_card"], fg=COLORS["accent"],
+                                  labelanchor="nw", padx=16, pady=12)
+        pac_frame.pack(fill="x", padx=20, pady=8)
+
+        tk.Label(pac_frame, text="Fecha:", font=FONT_BODY,
+                 bg=COLORS["bg_card"], fg=COLORS["text_secondary"]).grid(
+            row=0, column=0, sticky="w")
+        self.fecha_var = tk.StringVar()
+        ttk.Entry(pac_frame, textvariable=self.fecha_var, width=14).grid(
+            row=0, column=1, padx=8)
+
+        tk.Label(pac_frame, text="Médico:", font=FONT_BODY,
+                 bg=COLORS["bg_card"], fg=COLORS["text_secondary"]).grid(
+            row=0, column=2, sticky="w", padx=(16, 0))
+        self.medico_var = tk.StringVar()
+        ttk.Entry(pac_frame, textvariable=self.medico_var, width=22).grid(
+            row=0, column=3, padx=8)
+
+        # Graduación
+        tabla_frame = tk.LabelFrame(inner, text=" Graduación ",
+                                    font=("Segoe UI", 10, "bold"),
+                                    bg=COLORS["bg_card"], fg=COLORS["accent"],
+                                    labelanchor="nw", padx=16, pady=12)
+        tabla_frame.pack(fill="x", padx=20, pady=8)
+
+        for col, h in enumerate(["", "Esfera", "Cilindro", "Eje", "DIP"]):
+            tk.Label(tabla_frame, text=h, font=("Segoe UI", 10, "bold"),
+                     bg=COLORS["bg_card"], fg=COLORS["accent2"]).grid(
+                row=0, column=col, padx=4, pady=4)
+
+        tk.Label(tabla_frame, text="Ojo Derecho (OD)",
+                 font=("Segoe UI", 10, "bold"),
+                 bg=COLORS["bg_card"], fg=COLORS["text_primary"]).grid(
+            row=1, column=0, sticky="w", padx=4)
+        self.od_esfera = self._num_entry(tabla_frame, 1, 1)
+        self.od_cilindro = self._num_entry(tabla_frame, 1, 2)
+        self.od_eje = self._num_entry(tabla_frame, 1, 3)
+        self.od_dip = self._num_entry(tabla_frame, 1, 4)
+
+        tk.Label(tabla_frame, text="Ojo Izquierdo (OI)",
+                 font=("Segoe UI", 10, "bold"),
+                 bg=COLORS["bg_card"], fg=COLORS["text_primary"]).grid(
+            row=2, column=0, sticky="w", padx=4)
+        self.oi_esfera = self._num_entry(tabla_frame, 2, 1)
+        self.oi_cilindro = self._num_entry(tabla_frame, 2, 2)
+        self.oi_eje = self._num_entry(tabla_frame, 2, 3)
+        self.oi_dip = self._num_entry(tabla_frame, 2, 4)
+
+        # Detalles
+        extra_frame = tk.LabelFrame(inner, text=" Detalles ",
+                                    font=("Segoe UI", 10, "bold"),
+                                    bg=COLORS["bg_card"], fg=COLORS["accent"],
+                                    labelanchor="nw", padx=16, pady=12)
+        extra_frame.pack(fill="x", padx=20, pady=8)
+
+        tk.Label(extra_frame, text="Tipo de Visión:", font=FONT_BODY,
+                 bg=COLORS["bg_card"], fg=COLORS["text_secondary"]).grid(
+            row=0, column=0, sticky="w")
+        self.tipo_var = tk.StringVar()
+        ttk.Combobox(extra_frame, textvariable=self.tipo_var,
+                     values=TIPOS_VISION, width=18, state="readonly").grid(
+            row=0, column=1, padx=8)
+
+        tk.Label(extra_frame, text="Material de Luna:", font=FONT_BODY,
+                 bg=COLORS["bg_card"], fg=COLORS["text_secondary"]).grid(
+            row=0, column=2, sticky="w", padx=(16, 0))
+        self.material_var = tk.StringVar()
+        ttk.Combobox(extra_frame, textvariable=self.material_var,
+                     values=MATERIALES_SUGERIDOS, width=22).grid(
+            row=0, column=3, padx=8)
+
+        tk.Label(extra_frame, text="Precio Lunas S/:", font=FONT_BODY,
+                 bg=COLORS["bg_card"], fg=COLORS["text_secondary"]).grid(
+            row=1, column=0, sticky="w", pady=8)
+        self.precio_lunas_var = tk.StringVar(value="0.00")
+        ttk.Entry(extra_frame, textvariable=self.precio_lunas_var,
+                  width=12).grid(row=1, column=1, padx=8, sticky="w")
+
+        tk.Label(extra_frame, text="Costo Adquirido S/:", font=FONT_BODY,
+                 bg=COLORS["bg_card"], fg=COLORS["text_secondary"]).grid(
+            row=1, column=2, sticky="w", padx=(16, 0))
+        self.costo_lunas_var = tk.StringVar(value="0.00")
+        ttk.Entry(extra_frame, textvariable=self.costo_lunas_var,
+                  width=12).grid(row=1, column=3, padx=8, sticky="w")
+
+        tk.Label(extra_frame, text="Adición:", font=FONT_BODY,
+                 bg=COLORS["bg_card"], fg=COLORS["text_secondary"]).grid(
+            row=2, column=0, sticky="w", pady=6)
+        self.adicion_var = tk.StringVar()
+        ttk.Entry(extra_frame, textvariable=self.adicion_var,
+                  width=10).grid(row=2, column=1, padx=8, sticky="w")
+
+        # Observaciones
+        obs_frame = tk.LabelFrame(inner, text=" Observaciones Médicas ",
+                                  font=("Segoe UI", 10, "bold"),
+                                  bg=COLORS["bg_card"], fg=COLORS["accent"],
+                                  labelanchor="nw", padx=16, pady=12)
+        obs_frame.pack(fill="x", padx=20, pady=8)
+        self.obs_text = tk.Text(obs_frame, height=4,
+                                bg=COLORS["bg_input"], fg=COLORS["text_primary"],
+                                insertbackground=COLORS["accent"],
+                                relief="flat", font=FONT_BODY, padx=6, pady=6)
+        self.obs_text.pack(fill="x")
+
+        # Botones
+        btn_frame = tk.Frame(inner, bg=COLORS["bg_card"])
+        btn_frame.pack(fill="x", padx=20, pady=16)
+        tk.Button(btn_frame, text="💾 Guardar Cambios",
+                  font=("Segoe UI", 11, "bold"),
+                  bg=COLORS["accent2"], fg=COLORS["white"],
+                  relief="flat", bd=0, padx=20, pady=8, cursor="hand2",
+                  command=self._guardar).pack(side="right", padx=4)
+        tk.Button(btn_frame, text="Cancelar",
+                  font=("Segoe UI", 11),
+                  bg=COLORS["bg_input"], fg=COLORS["text_secondary"],
+                  relief="flat", bd=0, padx=20, pady=8, cursor="hand2",
+                  command=self.destroy).pack(side="right", padx=4)
+
+    def _cargar_datos(self):
+        r = self.receta
+        self.fecha_var.set(r.get("fecha") or "")
+        self.medico_var.set(r.get("medico") or "")
+        self.od_esfera.set(str(r.get("od_esfera") or ""))
+        self.od_cilindro.set(str(r.get("od_cilindro") or ""))
+        self.od_eje.set(str(r.get("od_eje") or ""))
+        self.od_dip.set(str(r.get("od_dip") or ""))
+        self.oi_esfera.set(str(r.get("oi_esfera") or ""))
+        self.oi_cilindro.set(str(r.get("oi_cilindro") or ""))
+        self.oi_eje.set(str(r.get("oi_eje") or ""))
+        self.oi_dip.set(str(r.get("oi_dip") or ""))
+        self.tipo_var.set(r.get("tipo_vision") or "")
+        self.material_var.set(r.get("material_luna") or "")
+        self.precio_lunas_var.set(str(r.get("precio_lunas") or "0.00"))
+        self.costo_lunas_var.set(str(r.get("costo_lunas") or "0.00"))
+        self.adicion_var.set(str(r.get("adicion") or ""))
+        if r.get("observaciones"):
+            self.obs_text.insert("1.0", r["observaciones"])
+
+    def _float_or_none(self, var):
+        v = var.get().strip().replace(",", ".")
+        try:
+            return float(v) if v else None
+        except ValueError:
+            return None
+
+    def _int_or_none(self, var):
+        v = var.get().strip()
+        try:
+            return int(v) if v else None
+        except ValueError:
+            return None
+
+    def _guardar(self):
+        try:
+            precio_lunas = float(
+                self.precio_lunas_var.get().replace(",", ".") or 0)
+        except ValueError:
+            precio_lunas = 0.0
+        try:
+            costo_lunas = float(
+                self.costo_lunas_var.get().replace(",", ".") or 0)
+        except ValueError:
+            costo_lunas = 0.0
+
+        datos = {
+            "fecha": self.fecha_var.get(),
+            "od_esfera": self._float_or_none(self.od_esfera),
+            "od_cilindro": self._float_or_none(self.od_cilindro),
+            "od_eje": self._int_or_none(self.od_eje),
+            "od_dip": self._float_or_none(self.od_dip),
+            "oi_esfera": self._float_or_none(self.oi_esfera),
+            "oi_cilindro": self._float_or_none(self.oi_cilindro),
+            "oi_eje": self._int_or_none(self.oi_eje),
+            "oi_dip": self._float_or_none(self.oi_dip),
+            "tipo_vision": self.tipo_var.get(),
+            "material_luna": self.material_var.get(),
+            "precio_lunas": precio_lunas,
+            "costo_lunas": costo_lunas,
+            "adicion": self._float_or_none(self.adicion_var),
+            "observaciones": self.obs_text.get("1.0", "end").strip(),
+            "medico": self.medico_var.get().strip(),
+        }
+        actualizar_receta(self.receta["id"], datos)
+        messagebox.showinfo("Éxito", "Receta actualizada correctamente.",
+                            parent=self)
+        self.callback()
+        self.destroy()
+
+# ─── Diálogo Eliminar Receta con Ventas Asociadas ────────────────────────────
+
+class EliminarRecetaDialog(tk.Toplevel):
+    def __init__(self, parent, receta, rid, n_ventas, callback):
+        super().__init__(parent)
+        self.rid = rid
+        self.callback = callback
+        self.title("Receta con Ventas Asociadas")
+        self.geometry("460x320")
+        self.configure(bg=COLORS["bg_card"])
+        self.resizable(False, False)
+        self.grab_set()
+        self._build(receta, n_ventas)
+
+    def _build(self, r, n_ventas):
+        # Ícono y título
+        tk.Label(self, text="⚠", font=("Segoe UI", 32),
+                 bg=COLORS["bg_card"], fg=COLORS["yellow"]).pack(pady=(20, 4))
+
+        tk.Label(self, text="Receta con Ventas Asociadas",
+                 font=("Segoe UI", 14, "bold"),
+                 bg=COLORS["bg_card"], fg=COLORS["text_primary"]).pack()
+
+        # Información
+        info_frame = tk.Frame(self, bg=COLORS["bg_input"],
+                              padx=20, pady=12)
+        info_frame.pack(fill="x", padx=20, pady=12)
+
+        tk.Label(info_frame,
+                 text=f"La receta #{r['id']} del {r['fecha']} tiene\n"
+                      f"{n_ventas} venta(s) vinculada(s).",
+                 font=FONT_BODY, bg=COLORS["bg_input"],
+                 fg=COLORS["text_primary"],
+                 justify="center").pack()
+
+        # Opciones
+        tk.Label(self, text="¿Qué desea hacer?",
+                 font=("Segoe UI", 10, "bold"),
+                 bg=COLORS["bg_card"],
+                 fg=COLORS["text_secondary"]).pack(pady=(4, 8))
+
+        btn_frame = tk.Frame(self, bg=COLORS["bg_card"])
+        btn_frame.pack(fill="x", padx=20, pady=4)
+
+        # Opción 1 — Desvincular y eliminar
+        tk.Button(btn_frame,
+                  text="🔗 Desvincular de ventas y eliminar receta",
+                  font=("Segoe UI", 10),
+                  bg="#7D6608", fg=COLORS["white"],
+                  relief="flat", bd=0, padx=12, pady=8,
+                  cursor="hand2", anchor="w",
+                  command=self._desvincular_y_eliminar).pack(fill="x", pady=3)
+
+        tk.Label(btn_frame,
+                 text="  Las ventas quedan sin receta vinculada pero no se eliminan.",
+                 font=("Segoe UI", 8),
+                 bg=COLORS["bg_card"],
+                 fg=COLORS["text_muted"]).pack(anchor="w", pady=(0, 6))
+
+        # Opción 2 — Cancelar
+        tk.Button(btn_frame,
+                  text="✖ Cancelar — no eliminar la receta",
+                  font=("Segoe UI", 10),
+                  bg=COLORS["bg_input"], fg=COLORS["text_secondary"],
+                  relief="flat", bd=0, padx=12, pady=8,
+                  cursor="hand2", anchor="w",
+                  command=self.destroy).pack(fill="x", pady=3)
+
+        tk.Label(btn_frame,
+                 text="  La receta se mantiene tal como está.",
+                 font=("Segoe UI", 8),
+                 bg=COLORS["bg_card"],
+                 fg=COLORS["text_muted"]).pack(anchor="w")
+
+    def _desvincular_y_eliminar(self):
+        if messagebox.askyesno(
+            "Confirmar",
+            "¿Está seguro?\n\n"
+            "Las ventas asociadas quedarán sin receta vinculada.\n"
+            "Esta acción no se puede deshacer.",
+            parent=self
+        ):
+            try:
+                desvincular_receta_ventas(self.rid)
+                self.callback()
+                messagebox.showinfo(
+                    "Éxito",
+                    "Receta eliminada y ventas desvinculadas correctamente.",
+                    parent=self
+                )
+                self.destroy()
+            except Exception as e:
+                messagebox.showerror("Error", str(e), parent=self)

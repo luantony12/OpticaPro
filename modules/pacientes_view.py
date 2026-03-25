@@ -68,7 +68,25 @@ class PacientesFrame(tk.Frame):
         tk.Label(search_frame, text="Buscar por nombre o teléfono",
                  font=FONT_SMALL, bg=COLORS["bg_dark"], fg=COLORS["text_muted"]).pack(side="left", padx=8)
 
-        # Tabla
+        # Footer — ANTES que la tabla
+        footer = tk.Frame(self, bg=COLORS["bg_dark"], padx=28, pady=8)
+        footer.pack(side="bottom", fill="x")
+
+        self.count_label = tk.Label(footer, text="", font=FONT_SMALL,
+                                    bg=COLORS["bg_dark"], fg=COLORS["text_muted"])
+        self.count_label.pack(side="left")
+
+        for text, cmd, color in [
+            ("✏ Editar", self._editar_seleccionado, COLORS["accent2"]),
+            ("🗑 Eliminar", self._eliminar_seleccionado, "#7A1530"),
+            ("📋 Recetas", self._ver_recetas, "#1A5276"),
+        ]:
+            tk.Button(footer, text=text, font=("Segoe UI", 10),
+                      bg=color, fg=COLORS["white"],
+                      relief="flat", bd=0, padx=12, pady=6, cursor="hand2",
+                      command=cmd).pack(side="right", padx=4)
+
+        # Tabla — DESPUÉS
         table_frame = tk.Frame(self, bg=COLORS["bg_dark"], padx=28, pady=8)
         table_frame.pack(fill="both", expand=True)
 
@@ -85,24 +103,6 @@ class PacientesFrame(tk.Frame):
         vsb.pack(side="right", fill="y")
         self.tree.pack(fill="both", expand=True)
         self.tree.bind("<Double-1>", self._abrir_detalle)
-
-        # Pie de tabla
-        footer = tk.Frame(self, bg=COLORS["bg_dark"], padx=28, pady=8)
-        footer.pack(fill="x")
-        self.count_label = tk.Label(footer, text="", font=FONT_SMALL,
-                                    bg=COLORS["bg_dark"], fg=COLORS["text_muted"])
-        self.count_label.pack(side="left")
-
-        # Botones de acción
-        for text, cmd, color in [
-            ("✏ Editar",   self._editar_seleccionado,   COLORS["accent2"]),
-            ("🗑 Eliminar", self._eliminar_seleccionado, "#7A1530"),
-            ("📋 Recetas",  self._ver_recetas,           "#1A5276"),
-        ]:
-            tk.Button(footer, text=text, font=("Segoe UI", 10),
-                      bg=color, fg=COLORS["white"],
-                      relief="flat", bd=0, padx=12, pady=6, cursor="hand2",
-                      command=cmd).pack(side="right", padx=4)
 
     def _cargar_pacientes(self):
         self.tree.delete(*self.tree.get_children())

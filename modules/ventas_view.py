@@ -7,7 +7,7 @@ from tkinter import ttk, messagebox
 from modules.database import (crear_venta, obtener_ventas, obtener_venta,
                                actualizar_estado_entrega, actualizar_venta,
                                registrar_abono, obtener_abonos, obtener_pacientes,
-                               obtener_recetas_paciente, obtener_productos,
+                               obtener_recetas_paciente, obtener_productos,validar_fecha,
                                CATEGORIAS)
 
 COLORS = {
@@ -74,32 +74,6 @@ class VentasFrame(tk.Frame):
                      values=["", "Pendiente", "Entregado","Cancelado"],
                      width=14, state="readonly").pack(side="left")
 
-        # Tabla
-        table_frame = tk.Frame(self, bg=COLORS["bg_dark"], padx=28, pady=8)
-        table_frame.pack(fill="both", expand=True)
-
-        cols = ("Nro Registro", "Paciente", "Fecha", "Total", "Abono",
-                "Saldo", "Estado", "Montura", "Lunas")
-        self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", height=16)
-        widths = [140, 180, 100, 90, 90, 90, 110, 160, 160]
-        for col, w in zip(cols, widths):
-            self.tree.heading(col, text=col)
-            self.tree.column(col, width=w)
-
-        vsb = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
-        hsb = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
-        self.tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
-        vsb.pack(side="right", fill="y")
-        hsb.pack(side="bottom", fill="x")
-        self.tree.pack(fill="both", expand=True)
-
-        # Tags de color por estado
-        self.tree.tag_configure("pendiente", foreground=COLORS["accent_orange"])
-        self.tree.tag_configure("proceso",   foreground=COLORS["yellow"])
-        self.tree.tag_configure("entregado", foreground=COLORS["accent_green"])
-        self.tree.tag_configure("cancelado", foreground=COLORS["text_muted"])
-
-        self.tree.bind("<Double-1>", lambda e: self._ver_detalle())
 
         # Footer
         footer = tk.Frame(self, bg=COLORS["bg_dark"], padx=28, pady=8)
@@ -119,6 +93,31 @@ class VentasFrame(tk.Frame):
                       bg=color, fg=COLORS["white"],
                       relief="flat", bd=0, padx=12, pady=6, cursor="hand2",
                       command=cmd).pack(side="right", padx=4)
+
+        # Tabla — DESPUÉS
+        table_frame = tk.Frame(self, bg=COLORS["bg_dark"], padx=28, pady=8)
+        table_frame.pack(fill="both", expand=True)
+
+        cols = ("Nro Registro", "Paciente", "Fecha", "Total", "Abono",
+                "Saldo", "Estado", "Montura", "Lunas")
+        self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", height=16)
+        widths = [140, 180, 100, 90, 90, 90, 110, 160, 160]
+        for col, w in zip(cols, widths):
+            self.tree.heading(col, text=col)
+            self.tree.column(col, width=w)
+
+        self.tree.tag_configure("pendiente", foreground=COLORS["accent_orange"])
+        self.tree.tag_configure("proceso", foreground=COLORS["yellow"])
+        self.tree.tag_configure("entregado", foreground=COLORS["accent_green"])
+        self.tree.tag_configure("cancelado", foreground=COLORS["text_muted"])
+
+        vsb = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
+        hsb = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
+        vsb.pack(side="right", fill="y")
+        hsb.pack(side="bottom", fill="x")
+        self.tree.pack(fill="both", expand=True)
+        self.tree.bind("<Double-1>", lambda e: self._ver_detalle())
 
     def _cargar_ventas(self):
         self.tree.delete(*self.tree.get_children())
@@ -490,12 +489,37 @@ class VentaForm(tk.Toplevel):
             if idx >= 0 and idx < len(self._receta_data):
                 receta_id = self._receta_data[idx]["id"]
 
+
+        # Validar que abono no supere el total
         try:
             total = float(self.v_total.get() or 0)
             abono = float(self.v_abono.get() or 0)
         except ValueError:
-            messagebox.showerror("Error", "Valores financieros inválidos.", parent=self)
+            total, abono = 0, 0
+
+        if abono > total:
+            messagebox.showwarning(
+                "Abono Inválido",
+                f"El abono (S/ {abono:.2f}) no puede ser mayor al total (S/ {total:.2f}).",
+                parent=self
+            )
             return
+
+        # Validar stock de montura seleccionada
+
+        if self._selected_montura_id:
+            from modules.database import obtener_producto
+            producto = obtener_producto(self._selected_montura_id)
+            if producto and producto["stock"] <= 0:
+                messagebox.showerror(
+                    "Sin Stock",
+                    f"No se puede registrar la venta.\n\n"
+                    f"La montura '{producto['marca']} {producto['modelo']}' "
+                    f"no tiene stock disponible.\n\n"
+                    f"Seleccione otra montura o actualice el stock en Inventario.",
+                    parent=self
+                )
+                return
 
         if self.v_estado.get() == "Entregado":
             try:
@@ -514,6 +538,14 @@ class VentaForm(tk.Toplevel):
                     parent=self
                 )
                 return
+
+        if not validar_fecha(self.v_fecha.get()):
+            messagebox.showerror(
+                "Fecha Inválida",
+                "El formato de fecha debe ser YYYY-MM-DD.\nEjemplo: 2025-01-30",
+                parent=self
+            )
+            return
 
         datos = {
             "paciente_id":          paciente_id,

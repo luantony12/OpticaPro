@@ -22,6 +22,15 @@ def get_db_path():
 
 DB_PATH = get_db_path()
 
+def validar_fecha(fecha_str):
+    """Valida que la fecha tenga formato YYYY-MM-DD."""
+    try:
+        from datetime import datetime
+        datetime.strptime(fecha_str, "%Y-%m-%d")
+        return True
+    except ValueError:
+        return False
+
 
 def get_connection():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
@@ -146,16 +155,20 @@ def init_database():
 
 def crear_paciente(nombre, edad, telefono, direccion="", observaciones=""):
     conn = get_connection()
-    c = conn.cursor()
-    c.execute("""
-        INSERT INTO pacientes (nombre, edad, telefono, direccion, observaciones)
-        VALUES (?, ?, ?, ?, ?)
-    """, (nombre, edad, telefono, direccion, observaciones))
-    pid = c.lastrowid
-    conn.commit()
-    conn.close()
-    return pid
-
+    try:
+        c = conn.cursor()
+        c.execute("""
+            INSERT INTO pacientes (nombre, edad, telefono, direccion, observaciones)
+            VALUES (?, ?, ?, ?, ?)
+        """, (nombre, edad, telefono, direccion, observaciones))
+        pid = c.lastrowid
+        conn.commit()
+        return pid
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
 
 def obtener_pacientes(busqueda=""):
     conn = get_connection()
@@ -195,11 +208,22 @@ def actualizar_paciente(pid, nombre, edad, telefono, direccion="", observaciones
 
 def eliminar_paciente(pid):
     conn = get_connection()
-    c = conn.cursor()
-    c.execute("DELETE FROM pacientes WHERE id=?", (pid,))
-    conn.commit()
-    conn.close()
-
+    try:
+        c = conn.cursor()
+        # Verificar si tiene ventas o recetas asociadas
+        c.execute("SELECT COUNT(*) as n FROM recetas WHERE paciente_id=?", (pid,))
+        if c.fetchone()["n"] > 0:
+            raise Exception("El paciente tiene recetas asociadas. Elimine primero las recetas.")
+        c.execute("SELECT COUNT(*) as n FROM ventas WHERE paciente_id=?", (pid,))
+        if c.fetchone()["n"] > 0:
+            raise Exception("El paciente tiene ventas asociadas. No se puede eliminar.")
+        c.execute("DELETE FROM pacientes WHERE id=?", (pid,))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
 
 # ─── RECETAS ──────────────────────────────────────────────────────────────────
 
@@ -250,6 +274,65 @@ def obtener_receta(rid):
     conn.close()
     return dict(row) if row else None
 
+def eliminar_receta(rid):
+    conn = get_connection()
+    try:
+        c = conn.cursor()
+        c.execute("SELECT COUNT(*) as n FROM ventas WHERE receta_id=?", (rid,))
+        n = c.fetchone()["n"]
+        if n > 0:
+            raise Exception(f"VENTAS_ASOCIADAS:{n}")
+        c.execute("DELETE FROM recetas WHERE id=?", (rid,))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
+
+
+def desvincular_receta_ventas(rid):
+    """Desvincula la receta de todas sus ventas y luego la elimina."""
+    conn = get_connection()
+    try:
+        c = conn.cursor()
+        c.execute("UPDATE ventas SET receta_id=NULL WHERE receta_id=?", (rid,))
+        c.execute("DELETE FROM recetas WHERE id=?", (rid,))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
+
+
+def actualizar_receta(rid, datos):
+    conn = get_connection()
+    try:
+        c = conn.cursor()
+        c.execute("""
+            UPDATE recetas SET
+                fecha=?, od_esfera=?, od_cilindro=?, od_eje=?, od_dip=?,
+                oi_esfera=?, oi_cilindro=?, oi_eje=?, oi_dip=?,
+                tipo_vision=?, material_luna=?, precio_lunas=?, costo_lunas=?,
+                adicion=?, observaciones=?, medico=?
+            WHERE id=?
+        """, (
+            datos.get("fecha"), datos.get("od_esfera"), datos.get("od_cilindro"),
+            datos.get("od_eje"), datos.get("od_dip"),
+            datos.get("oi_esfera"), datos.get("oi_cilindro"),
+            datos.get("oi_eje"), datos.get("oi_dip"),
+            datos.get("tipo_vision"), datos.get("material_luna"),
+            datos.get("precio_lunas", 0), datos.get("costo_lunas", 0),
+            datos.get("adicion"), datos.get("observaciones"),
+            datos.get("medico"), rid
+        ))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
 
 # ─── INVENTARIO ───────────────────────────────────────────────────────────────
 
@@ -351,11 +434,18 @@ def actualizar_producto(pid, datos):
 
 def eliminar_producto(pid):
     conn = get_connection()
-    c = conn.cursor()
-    c.execute("DELETE FROM inventario WHERE id=?", (pid,))
-    conn.commit()
-    conn.close()
-
+    try:
+        c = conn.cursor()
+        c.execute("SELECT COUNT(*) as n FROM ventas WHERE montura_id=?", (pid,))
+        if c.fetchone()["n"] > 0:
+            raise Exception("Este producto tiene ventas asociadas. No se puede eliminar.")
+        c.execute("DELETE FROM inventario WHERE id=?", (pid,))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
 
 def descontar_stock(producto_id, cantidad=1):
     conn = get_connection()
@@ -468,12 +558,17 @@ def obtener_venta(vid):
 
 def actualizar_estado_entrega(vid, estado):
     conn = get_connection()
-    c = conn.cursor()
-    fecha = datetime.now().strftime("%Y-%m-%d") if estado in ("Entregado", "Cancelado") else None
-    c.execute("UPDATE ventas SET estado_entrega=?, fecha_entrega=? WHERE id=?",
-              (estado, fecha, vid))
-    conn.commit()
-    conn.close()
+    try:
+        c = conn.cursor()
+        fecha = datetime.now().strftime("%Y-%m-%d") if estado in ("Entregado", "Cancelado") else None
+        c.execute("UPDATE ventas SET estado_entrega=?, fecha_entrega=? WHERE id=?",
+                  (estado, fecha, vid))
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
 
 
 def registrar_abono(venta_id, monto, observacion=""):

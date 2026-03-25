@@ -74,7 +74,35 @@ class InventarioFrame(tk.Frame):
         ttk.Combobox(filter_frame, textvariable=self.cat_var,
                      values=[""] + CATEGORIAS, width=26, state="readonly").pack(side="left")
 
-        # Tabla
+        # Footer — ANTES que la tabla
+        footer = tk.Frame(self, bg=COLORS["bg_dark"], padx=28, pady=8)
+        footer.pack(side="bottom", fill="x")
+
+        self.count_label = tk.Label(footer, text="", font=FONT_SMALL,
+                                    bg=COLORS["bg_dark"], fg=COLORS["text_muted"])
+        self.count_label.pack(side="left")
+
+        for text, cmd, color in [
+            ("✏ Editar", self._editar_seleccionado, COLORS["accent2"]),
+            ("🗑 Eliminar", self._eliminar_seleccionado, "#7A1530"),
+            ("📋 Copiar Código", self._copiar_codigo, "#1A5276"),
+        ]:
+            tk.Button(footer, text=text, font=("Segoe UI", 10),
+                      bg=color, fg=COLORS["white"],
+                      relief="flat", bd=0, padx=12, pady=6, cursor="hand2",
+                      command=cmd).pack(side="right", padx=4)
+
+        # Leyenda
+        leg = tk.Frame(footer, bg=COLORS["bg_dark"])
+        leg.pack(side="left", padx=20)
+        for color, label in [(COLORS["accent_red"], "Sin stock"),
+                             (COLORS["yellow"], "Bajo stock")]:
+            tk.Label(leg, text="■", font=("Segoe UI", 12),
+                     bg=COLORS["bg_dark"], fg=color).pack(side="left")
+            tk.Label(leg, text=label + "  ", font=FONT_SMALL,
+                     bg=COLORS["bg_dark"], fg=COLORS["text_muted"]).pack(side="left")
+
+        # Tabla — DESPUÉS
         table_frame = tk.Frame(self, bg=COLORS["bg_dark"], padx=28, pady=8)
         table_frame.pack(fill="both", expand=True)
 
@@ -87,9 +115,9 @@ class InventarioFrame(tk.Frame):
                               command=lambda c=col: self._sort_by(c))
             self.tree.column(col, width=w)
 
-        self.tree.tag_configure("sin_stock",  background="#3D1A1A", foreground=COLORS["accent_red"])
+        self.tree.tag_configure("sin_stock", background="#3D1A1A", foreground=COLORS["accent_red"])
         self.tree.tag_configure("bajo_stock", background="#3D2E00", foreground=COLORS["yellow"])
-        self.tree.tag_configure("ok_stock",   foreground=COLORS["text_primary"])
+        self.tree.tag_configure("ok_stock", foreground=COLORS["text_primary"])
 
         vsb = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
         hsb = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
@@ -98,32 +126,6 @@ class InventarioFrame(tk.Frame):
         hsb.pack(side="bottom", fill="x")
         self.tree.pack(fill="both", expand=True)
         self.tree.bind("<Double-1>", lambda e: self._editar_seleccionado())
-
-        # Footer
-        footer = tk.Frame(self, bg=COLORS["bg_dark"], padx=28, pady=8)
-        footer.pack(fill="x")
-        self.count_label = tk.Label(footer, text="", font=FONT_SMALL,
-                                    bg=COLORS["bg_dark"], fg=COLORS["text_muted"])
-        self.count_label.pack(side="left")
-
-        for text, cmd, color in [
-            ("✏ Editar",   self._editar_seleccionado,  COLORS["accent2"]),
-            ("🗑 Eliminar", self._eliminar_seleccionado, "#7A1530"),
-            ("📋 Copiar Código", self._copiar_codigo,   "#1A5276"),
-        ]:
-            tk.Button(footer, text=text, font=("Segoe UI", 10),
-                      bg=color, fg=COLORS["white"],
-                      relief="flat", bd=0, padx=12, pady=6, cursor="hand2",
-                      command=cmd).pack(side="right", padx=4)
-
-        # Leyenda
-        leg = tk.Frame(footer, bg=COLORS["bg_dark"])
-        leg.pack(side="left", padx=20)
-        for color, label in [(COLORS["accent_red"], "Sin stock"),
-                              (COLORS["yellow"], "Bajo stock")]:
-            tk.Label(leg, text="■", font=("Segoe UI", 12), bg=COLORS["bg_dark"], fg=color).pack(side="left")
-            tk.Label(leg, text=label + "  ", font=FONT_SMALL,
-                     bg=COLORS["bg_dark"], fg=COLORS["text_muted"]).pack(side="left")
 
         self._sort_col = None
         self._sort_rev = False
@@ -359,12 +361,29 @@ class ProductoForm(tk.Toplevel):
             "proveedor":       self.v_proveedor.get().strip(),
             "descripcion":     self.desc_text.get("1.0", "end").strip(),
         }
+
         if self.producto_id:
-            actualizar_producto(self.producto_id, datos)
+            try:
+                actualizar_producto(self.producto_id, datos)
+                self.callback()
+                self.destroy()
+            except Exception as e:
+                messagebox.showerror("Error", str(e), parent=self)
         else:
-            crear_producto(datos)
-        self.callback()
-        self.destroy()
+            try:
+                crear_producto(datos)
+                self.callback()
+                self.destroy()
+            except Exception as e:
+                if "UNIQUE" in str(e):
+                    messagebox.showerror(
+                        "Código Duplicado",
+                        f"El código de barras '{datos['codigo_barras']}' ya existe.\n"
+                        "Genere un nuevo código o use uno diferente.",
+                        parent=self
+                    )
+                else:
+                    messagebox.showerror("Error", str(e), parent=self)
 
 # ─── Ventana Alertas de Stock ─────────────────────────────────────────────────
 

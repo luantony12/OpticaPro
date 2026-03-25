@@ -154,7 +154,8 @@ class OpticaApp(tk.Tk):
         super().__init__()
         self.title("Óptica Plus+  Sistema de Gestión")
         self.geometry("1280x800")
-        self.minsize(1100, 700)
+        self.minsize(1280, 750)
+        self.state("zoomed")
         self.configure(bg=COLORS["bg_dark"])
 
         # Icono (si existe)
@@ -187,14 +188,14 @@ class OpticaApp(tk.Tk):
         tk.Label(logo_frame, text="Sistema de Gestión",
                  font=("Segoe UI", 8), bg=COLORS["bg_panel"],
                  fg=COLORS["text_muted"]).pack()
-        tk.Label(logo_frame, text="De : BERTHA DAVALOS MENDOZA", font=("Segoe UI", 9, "bold"),
+        tk.Label(logo_frame, text="De : BERTHA CAROLINA DAVALOS M.", font=("Segoe UI", 9, "bold"),
                  bg=COLORS["bg_panel"], fg=COLORS["accent"]).pack()
 
         tk.Frame(self.sidebar, bg=COLORS["border"], height=1).pack(fill="x", padx=16, pady=8)
 
         # Navegación
         nav_items = [
-            ("🏠", "Dashboard",   self._show_dashboard),
+            ("🏠", "Panel Principal",   self._show_dashboard),
             ("👥", "Pacientes",   self._show_pacientes),
             ("📋", "Recetas",     self._show_recetas),
             ("💰", "Ventas",      self._show_ventas),
@@ -267,6 +268,7 @@ class OpticaApp(tk.Tk):
             self._current_frame.destroy()
         self._current_frame = DashboardFrame(self.content, self)
         self._current_frame.pack(fill="both", expand=True)
+        self._update_alerts()
 
     def _show_pacientes(self):
         self._show_frame(PacientesFrame)
@@ -307,11 +309,25 @@ class DashboardFrame(tk.Frame):
         # Header
         header = tk.Frame(self, bg=COLORS["bg_dark"], padx=32, pady=20)
         header.pack(fill="x")
-        tk.Label(header, text="Dashboard", font=FONT_TITLE,
+        tk.Label(header, text="Panel Principal", font=FONT_TITLE,
                  bg=COLORS["bg_dark"], fg=COLORS["accent"]).pack(anchor="w")
         from datetime import datetime
-        tk.Label(header, text=datetime.now().strftime("📅  %A, %d de %B de %Y"),
-                 font=FONT_BODY, bg=COLORS["bg_dark"], fg=COLORS["text_secondary"]).pack(anchor="w")
+
+        dias = ["Lunes", "Martes", "Miércoles", "Jueves",
+                "Viernes", "Sábado", "Domingo"]
+        meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio",
+                 "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+        hoy = datetime.now()
+        fecha_es = f"📅  {dias[hoy.weekday()]}, {hoy.day} de {meses[hoy.month - 1]} de {hoy.year}"
+        tk.Label(header, text=fecha_es,
+                 font=FONT_BODY, bg=COLORS["bg_dark"],
+                 fg=COLORS["text_secondary"]).pack(anchor="w")
+
+        tk.Button(header, text="🔄 Actualizar",
+                  font=("Segoe UI", 10),
+                  bg=COLORS["accent2"], fg=COLORS["white"],
+                  relief="flat", bd=0, padx=12, pady=6, cursor="hand2",
+                  command=lambda: self.app._show_dashboard()).pack(anchor="w", pady=8)
 
         # KPIs
         kpi_frame = tk.Frame(self, bg=COLORS["bg_dark"], padx=32)
