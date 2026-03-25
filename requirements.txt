@@ -1,0 +1,10 @@
+# Óptica Pro - Dependencias
+# Solo necesita Python estándar (tkinter viene incluido)
+# No se requieren instalaciones adicionales con pip
+
+# Para generar el instalador .exe con PyInstaller:
+# pip install pyinstaller
+# pyinstaller --onefile --windowed --name "OpticaPro" main.py
+
+# Opcional para reportes PDF:
+# pip install reportlab

@@ -1,0 +1,18 @@
+# Carpetas pesadas de PyInstaller
+dist/
+build/
+*.spec
+
+# Entorno virtual
+.venv/
+venv/
+
+# Archivos de PyCharm
+.idea/
+
+# Archivos de Python temporales
+__pycache__/
+*.pyc
+
+# Base de datos (cada usuario tendrá la suya)
+*.db
